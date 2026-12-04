@@ -58,7 +58,7 @@ class Files extends AOperation
     {
         $timeout = 120000;
         $pollCount = 0;
-        $startTime = $this->now();
+        $startTime = round($this->microtime() * 1000);
 
         while (true) {
             $headers = [];
@@ -90,11 +90,11 @@ class Files extends AOperation
             $pollCount++;
 
             // Stop if timeout will be exceeded
-            if (($this->now() - $startTime) + $delay > $timeout) {
+            if ((round($this->microtime() * 1000) - $startTime) + $delay > $timeout) {
                 throw new MailosaurException("An email preview was not generated in time. The email client may not be available, or the preview ID [" . $id . "] may be incorrect.", "preview_timeout");
             }
 
-            $this->wait($delay);
+            $this->usleep($delay * 1000);
         }
     }
 

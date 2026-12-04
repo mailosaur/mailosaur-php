@@ -7,18 +7,15 @@ use Mailosaur\Models\MailosaurException;
 use Mailosaur\Models\SearchCriteria;
 use Mailosaur\Operations\Files;
 use Mailosaur\Operations\Messages;
+use PHPUnit\Framework\Assert;
 
 class PollingTests extends \PHPUnit\Framework\TestCase
 {
-    const NO_MATCH = [200, '{"items":[]}'];
-    const MATCH = [200, '{"items":[{"id":"match"}]}'];
     const IMAGE = "\x89PNG\r\n\x1a\n";
-    const PENDING = [202, ''];
-    const READY = [200, self::IMAGE];
 
     public function testSearchWaits1000MsWhenThereIsNoDelayHeader()
     {
-        $messages = new ScriptedMessages(null, [self::NO_MATCH, self::MATCH]);
+        $messages = new ScriptedMessages([self::noMatch(), self::oneMatch()]);
 
         $result = $this->search($messages, 60000);
 
@@ -29,7 +26,7 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testSearchWaitsASubSecondDelayAsGiven()
     {
-        $messages = new ScriptedMessages('500', [self::NO_MATCH, self::MATCH]);
+        $messages = new ScriptedMessages([self::noMatch('500'), self::oneMatch('500')]);
 
         $result = $this->search($messages, 60000);
 
@@ -40,7 +37,7 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testSearchWaitsADelayOverOneSecondAsGiven()
     {
-        $messages = new ScriptedMessages('1500', [self::NO_MATCH, self::MATCH]);
+        $messages = new ScriptedMessages([self::noMatch('1500'), self::oneMatch('1500')]);
 
         $result = $this->search($messages, 60000);
 
@@ -51,7 +48,8 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testSearchUsesEachListedDelayInTurnThenRepeatsTheLast()
     {
-        $messages = new ScriptedMessages('1000,2000,3000', [self::NO_MATCH, self::NO_MATCH, self::NO_MATCH, self::NO_MATCH, self::MATCH]);
+        $delay = '1000,2000,3000';
+        $messages = new ScriptedMessages(array_merge(array_fill(0, 4, self::noMatch($delay)), [self::oneMatch($delay)]));
 
         $result = $this->search($messages, 60000);
 
@@ -62,7 +60,7 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testSearchStopsBeforeAWaitThatWouldPassTheTimeout()
     {
-        $messages = new ScriptedMessages('1000,2000,3000', [self::NO_MATCH]);
+        $messages = new ScriptedMessages([self::noMatch('1000,2000,3000')]);
 
         $result = $this->search($messages, 5000, false);
 
@@ -73,7 +71,7 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testSearchThrowsATimeoutErrorWhenNothingMatchesInTime()
     {
-        $messages = new ScriptedMessages('1000,2000,3000', [self::NO_MATCH]);
+        $messages = new ScriptedMessages([self::noMatch('1000,2000,3000')]);
 
         $error = $this->catchError(function () use ($messages) {
             $this->search($messages, 5000);
@@ -86,18 +84,19 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testSearchTreatsADelayThatIsNotANumberAs1000Ms()
     {
-        $messages = new ScriptedMessages('abc,,1500', [self::NO_MATCH, self::NO_MATCH, self::NO_MATCH, self::MATCH]);
+        $delay = 'abc,,+500,-500,1500';
+        $messages = new ScriptedMessages(array_merge(array_fill(0, 5, self::noMatch($delay)), [self::oneMatch($delay)]));
 
         $result = $this->search($messages, 60000);
 
-        $this->assertSame([1000, 1000, 1500], $messages->waits);
-        $this->assertSame(4, $messages->requests);
+        $this->assertSame([1000, 1000, 1000, 1000, 1500], $messages->waits);
+        $this->assertSame(6, $messages->requests);
         $this->assertSame(['match'], array_column($result->items, 'id'));
     }
 
     public function testSearchStillWaitsWhenTheWaitEndsExactlyAtTheTimeout()
     {
-        $messages = new ScriptedMessages('1000,2000,3000', [self::NO_MATCH]);
+        $messages = new ScriptedMessages([self::noMatch('1000,2000,3000')]);
 
         $result = $this->search($messages, 6000, false);
 
@@ -106,9 +105,31 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $this->assertSame([], $result->items);
     }
 
+    public function testSearchMeasuresElapsedTimeInMilliseconds()
+    {
+        $messages = new ScriptedMessages([self::noMatch('700,1500')]);
+
+        $result = $this->search($messages, 2000, false);
+
+        $this->assertSame([700], $messages->waits);
+        $this->assertSame(2, $messages->requests);
+        $this->assertSame([], $result->items);
+    }
+
+    public function testSearchReadsTheDelayFromTheLatestResponse()
+    {
+        $messages = new ScriptedMessages([self::noMatch('500'), self::noMatch('1500'), self::oneMatch()]);
+
+        $result = $this->search($messages, 60000);
+
+        $this->assertSame([500, 1500], $messages->waits);
+        $this->assertSame(3, $messages->requests);
+        $this->assertSame(['match'], array_column($result->items, 'id'));
+    }
+
     public function testPreviewWaits1000MsWhenThereIsNoDelayHeader()
     {
-        $files = new ScriptedFiles(null, [self::PENDING, self::READY]);
+        $files = new ScriptedFiles([self::pending(), self::ready()]);
 
         $image = $files->getPreview('preview-id');
 
@@ -119,7 +140,7 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testPreviewWaitsASubSecondDelayAsGiven()
     {
-        $files = new ScriptedFiles('500', [self::PENDING, self::READY]);
+        $files = new ScriptedFiles([self::pending('500'), self::ready('500')]);
 
         $image = $files->getPreview('preview-id');
 
@@ -130,7 +151,7 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testPreviewWaitsADelayOverOneSecondAsGiven()
     {
-        $files = new ScriptedFiles('1500', [self::PENDING, self::READY]);
+        $files = new ScriptedFiles([self::pending('1500'), self::ready('1500')]);
 
         $image = $files->getPreview('preview-id');
 
@@ -141,7 +162,8 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testPreviewUsesEachListedDelayInTurnThenRepeatsTheLast()
     {
-        $files = new ScriptedFiles('1000,2000,3000', [self::PENDING, self::PENDING, self::PENDING, self::PENDING, self::READY]);
+        $delay = '1000,2000,3000';
+        $files = new ScriptedFiles(array_merge(array_fill(0, 4, self::pending($delay)), [self::ready($delay)]));
 
         $image = $files->getPreview('preview-id');
 
@@ -152,18 +174,19 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 
     public function testPreviewTreatsADelayThatIsNotANumberAs1000Ms()
     {
-        $files = new ScriptedFiles('abc,,1500', [self::PENDING, self::PENDING, self::PENDING, self::READY]);
+        $delay = 'abc,,+500,-500,1500';
+        $files = new ScriptedFiles(array_merge(array_fill(0, 5, self::pending($delay)), [self::ready($delay)]));
 
         $image = $files->getPreview('preview-id');
 
-        $this->assertSame([1000, 1000, 1500], $files->waits);
-        $this->assertSame(4, $files->requests);
+        $this->assertSame([1000, 1000, 1000, 1000, 1500], $files->waits);
+        $this->assertSame(6, $files->requests);
         $this->assertSame(self::IMAGE, $image);
     }
 
     public function testPreviewThrowsATimeoutErrorWhenThePreviewIsNotReadyInTime()
     {
-        $files = new ScriptedFiles('60000', [self::PENDING]);
+        $files = new ScriptedFiles([self::pending('60000')]);
 
         $error = $this->catchError(function () use ($files) {
             $files->getPreview('preview-id');
@@ -172,6 +195,50 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $this->assertSame([60000, 60000], $files->waits);
         $this->assertSame(3, $files->requests);
         $this->assertSame('preview_timeout', $error->errorType);
+    }
+
+    public function testPreviewMeasuresElapsedTimeInMilliseconds()
+    {
+        $files = new ScriptedFiles([self::pending('60700,59500')]);
+
+        $error = $this->catchError(function () use ($files) {
+            $files->getPreview('preview-id');
+        });
+
+        $this->assertSame([60700], $files->waits);
+        $this->assertSame(2, $files->requests);
+        $this->assertSame('preview_timeout', $error->errorType);
+    }
+
+    public function testPreviewReadsTheDelayFromTheLatestResponse()
+    {
+        $files = new ScriptedFiles([self::pending('500'), self::pending('1500'), self::ready()]);
+
+        $image = $files->getPreview('preview-id');
+
+        $this->assertSame([500, 1500], $files->waits);
+        $this->assertSame(3, $files->requests);
+        $this->assertSame(self::IMAGE, $image);
+    }
+
+    private static function noMatch($delay = null)
+    {
+        return [200, '{"items":[]}', $delay];
+    }
+
+    private static function oneMatch($delay = null)
+    {
+        return [200, '{"items":[{"id":"match"}]}', $delay];
+    }
+
+    private static function pending($delay = null)
+    {
+        return [202, '', $delay];
+    }
+
+    private static function ready($delay = null)
+    {
+        return [200, self::IMAGE, $delay];
     }
 
     private function search(Messages $messages, $timeout, $errorOnTimeout = true)
@@ -192,45 +259,49 @@ class PollingTests extends \PHPUnit\Framework\TestCase
 }
 
 /**
- * Replays scripted responses, repeating the last one, each with the same x-ms-delay header.
- * Waits are recorded and advance a fake clock instead of sleeping.
+ * Replays scripted [status, body, x-ms-delay] responses, repeating the last one.
+ * Sleeps are recorded in milliseconds and move a fake clock forward instead of waiting.
  */
 trait ScriptedPolling
 {
     public $waits = [];
     public $requests = 0;
     private $clock = 0;
-    private $header;
     private $responses;
 
-    public function __construct($header, array $responses)
+    public function __construct(array $responses)
     {
         parent::__construct(new MailosaurClient('placeholder-api-key'));
-        $this->header = $header;
         $this->responses = $responses;
     }
 
-    protected function wait($milliseconds)
+    protected function usleep($microseconds)
     {
+        $milliseconds = $microseconds / 1000;
         $this->waits[] = $milliseconds;
         $this->clock += $milliseconds;
     }
 
-    protected function now()
+    protected function microtime()
     {
-        return $this->clock;
+        return $this->clock / 1000;
     }
 
     private function respond(callable $headerFunction)
     {
-        $response = $this->responses[min($this->requests, count($this->responses) - 1)];
         $this->requests++;
 
-        if ($this->header !== null) {
-            $headerFunction(null, 'x-ms-delay: ' . $this->header . "\r\n");
+        if ($this->requests > 20) {
+            Assert::fail('Polling made more than 20 requests without stopping');
         }
 
-        return $response;
+        list($status, $body, $delay) = $this->responses[min($this->requests, count($this->responses)) - 1];
+
+        if ($delay !== null) {
+            $headerFunction(null, 'x-ms-delay: ' . $delay . "\r\n");
+        }
+
+        return [$status, $body];
     }
 }
 

@@ -108,22 +108,31 @@ abstract class AOperation
         $delays = array_map('trim', explode(',', (string) $header));
         $delay = $delays[min($pollCount, count($delays) - 1)];
 
-        return preg_match('/^\d+$/', $delay) ? (int) $delay : 1000;
+        // Digits too large for an int add up to a float
+        if (preg_match('/^[0-9]+$/D', $delay) && is_int($delay + 0)) {
+            return (int) $delay;
+        }
+
+        return 1000;
     }
 
     /**
-     * @param int $milliseconds
+     * Forwards to usleep, so tests can replace it
+     *
+     * @param int $microseconds
      */
-    protected function wait($milliseconds)
+    protected function usleep($microseconds)
     {
-        usleep($milliseconds * 1000);
+        usleep($microseconds);
     }
 
     /**
-     * @return float Current time in milliseconds
+     * Forwards to microtime, so tests can replace it
+     *
+     * @return float Current Unix time in seconds
      */
-    protected function now()
+    protected function microtime()
     {
-        return round(microtime(true) * 1000);
+        return microtime(true);
     }
 }

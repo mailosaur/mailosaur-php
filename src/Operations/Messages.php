@@ -174,7 +174,7 @@ class Messages extends AOperation
         ));
 
         $pollCount = 0;
-        $startTime = $this->now();
+        $startTime = round($this->microtime() * 1000);
 
         while (true) {
             $headers = [];
@@ -210,7 +210,7 @@ class Messages extends AOperation
             $pollCount++;
 
             // Stop if timeout will be exceeded
-            if (($this->now() - $startTime) + $delay > $timeout) {
+            if ((round($this->microtime() * 1000) - $startTime) + $delay > $timeout) {
                 if ($errorOnTimeout == false) {
                     return $result;
                 }
@@ -218,7 +218,7 @@ class Messages extends AOperation
                 throw new MailosaurException("No matching messages found in time. By default, only messages received in the last hour are checked (use receivedAfter to override this). The search criteria used for this query was [".$payload."] which timed out after ".$timeout."ms", "search_timeout");
             }
 
-            $this->wait($delay);
+            $this->usleep($delay * 1000);
         }
     }
 
