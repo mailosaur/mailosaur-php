@@ -58,59 +58,63 @@ class Files extends AOperation
     {
         $timeout = 120000;
         $pollCount = 0;
-        $startTime = round(microtime(true) * 1000);
+        $startTime = $this->now();
 
         while (true) {
             $headers = [];
             $path = 'api/files/screenshots/' . urlencode($id);
-            
-            // Make custom curl call to handle 202 responses (similar to search method)
-            $curl = curl_init($this->client->getBaseUri() . $path);
-            
-            $this->setupStandardCurlOptions($curl);
-            curl_setopt($curl, CURLOPT_HEADERFUNCTION, function($curl, $header) use (&$headers)
+
+            list($httpCode, $response) = $this->requestPreview($path, function($curl, $header) use (&$headers)
             {
                 $len = strlen($header);
                 $header = explode(':', $header, 2);
                 if (count($header) < 2) // ignore invalid headers
                     return $len;
-    
+
                 $headers[strtolower(trim($header[0]))][] = trim($header[1]);
-    
+
                 return $len;
             });
 
-            $response = curl_exec($curl);
-            $requestState = curl_getinfo($curl);
-
             // Return if successful
-            if ($requestState['http_code'] == 200) {
+            if ($httpCode == 200) {
                 return $response;
             }
 
             // If not 202 (Accepted), handle error
-            if ($requestState['http_code'] != 202) {
-                $this->handleHttpError($requestState['http_code'], $response);
+            if ($httpCode != 202) {
+                $this->handleHttpError($httpCode, $response);
             }
 
-            $delayPattern = isset($headers['x-ms-delay']) ?
-                array_map('intval', explode(',', $headers['x-ms-delay'][0] ?: '1000'))
-                : array(1000);
-
-            $delay = $pollCount >= count($delayPattern) ?
-                $delayPattern[count($delayPattern) - 1] :
-                $delayPattern[$pollCount];
-
-            $delay = max($delay, 1000);
-
+            $delay = $this->pollDelay($headers['x-ms-delay'][0] ?? null, $pollCount);
             $pollCount++;
 
             // Stop if timeout will be exceeded
-            if ((round(microtime(true) * 1000) - $startTime) + $delay > $timeout) {
+            if (($this->now() - $startTime) + $delay > $timeout) {
                 throw new MailosaurException("An email preview was not generated in time. The email client may not be available, or the preview ID [" . $id . "] may be incorrect.", "preview_timeout");
             }
 
-            usleep($delay * 1000);
+            $this->wait($delay);
         }
+    }
+
+    /**
+     * Request a preview without treating a 202 (still generating) as an error
+     *
+     * @param string   $path           api path
+     * @param callable $headerFunction curl header callback
+     *
+     * @return array The HTTP status code and the response body
+     */
+    protected function requestPreview($path, callable $headerFunction)
+    {
+        $curl = curl_init($this->client->getBaseUri() . $path);
+
+        $this->setupStandardCurlOptions($curl);
+        curl_setopt($curl, CURLOPT_HEADERFUNCTION, $headerFunction);
+
+        $response = curl_exec($curl);
+
+        return array(curl_getinfo($curl, CURLINFO_HTTP_CODE), $response);
     }
 }
