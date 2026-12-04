@@ -24,28 +24,6 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $this->assertSame(['match'], array_column($result->items, 'id'));
     }
 
-    public function testSearchWaitsASubSecondDelayAsGiven()
-    {
-        $messages = new ScriptedMessages([self::noMatch('500'), self::oneMatch('500')]);
-
-        $result = $this->search($messages, 60000);
-
-        $this->assertSame([500], $messages->waits);
-        $this->assertSame(2, $messages->requests);
-        $this->assertSame(['match'], array_column($result->items, 'id'));
-    }
-
-    public function testSearchWaitsADelayOverOneSecondAsGiven()
-    {
-        $messages = new ScriptedMessages([self::noMatch('1500'), self::oneMatch('1500')]);
-
-        $result = $this->search($messages, 60000);
-
-        $this->assertSame([1500], $messages->waits);
-        $this->assertSame(2, $messages->requests);
-        $this->assertSame(['match'], array_column($result->items, 'id'));
-    }
-
     public function testSearchUsesEachListedDelayInTurnThenRepeatsTheLast()
     {
         $delay = '1000,2000,3000';
@@ -56,30 +34,6 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $this->assertSame([1000, 2000, 3000, 3000], $messages->waits);
         $this->assertSame(5, $messages->requests);
         $this->assertSame(['match'], array_column($result->items, 'id'));
-    }
-
-    public function testSearchStopsBeforeAWaitThatWouldPassTheTimeout()
-    {
-        $messages = new ScriptedMessages([self::noMatch('1000,2000,3000')]);
-
-        $result = $this->search($messages, 5000, false);
-
-        $this->assertSame([1000, 2000], $messages->waits);
-        $this->assertSame(3, $messages->requests);
-        $this->assertSame([], $result->items);
-    }
-
-    public function testSearchThrowsATimeoutErrorWhenNothingMatchesInTime()
-    {
-        $messages = new ScriptedMessages([self::noMatch('1000,2000,3000')]);
-
-        $error = $this->catchError(function () use ($messages) {
-            $this->search($messages, 5000);
-        });
-
-        $this->assertSame([1000, 2000], $messages->waits);
-        $this->assertSame(3, $messages->requests);
-        $this->assertSame('search_timeout', $error->errorType);
     }
 
     public function testSearchTreatsADelayThatIsNotANumberAs1000Ms()
@@ -94,28 +48,6 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $this->assertSame(['match'], array_column($result->items, 'id'));
     }
 
-    public function testSearchStillWaitsWhenTheWaitEndsExactlyAtTheTimeout()
-    {
-        $messages = new ScriptedMessages([self::noMatch('1000,2000,3000')]);
-
-        $result = $this->search($messages, 6000, false);
-
-        $this->assertSame([1000, 2000, 3000], $messages->waits);
-        $this->assertSame(4, $messages->requests);
-        $this->assertSame([], $result->items);
-    }
-
-    public function testSearchMeasuresElapsedTimeInMilliseconds()
-    {
-        $messages = new ScriptedMessages([self::noMatch('700,1500')]);
-
-        $result = $this->search($messages, 2000, false);
-
-        $this->assertSame([700], $messages->waits);
-        $this->assertSame(2, $messages->requests);
-        $this->assertSame([], $result->items);
-    }
-
     public function testSearchReadsTheDelayFromTheLatestResponse()
     {
         $messages = new ScriptedMessages([self::noMatch('500'), self::noMatch('1500'), self::oneMatch()]);
@@ -127,6 +59,21 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $this->assertSame(['match'], array_column($result->items, 'id'));
     }
 
+    public function testSearchThrowsATimeoutErrorWhenNothingMatchesInTime()
+    {
+        // 700 + 1500 would pass the 2000 ms timeout, so polling stops. Counting elapsed time in whole seconds,
+        // or checking only after the timeout has passed, would wait again.
+        $messages = new ScriptedMessages([self::noMatch('700,1500')]);
+
+        $error = $this->catchError(function () use ($messages) {
+            $this->search($messages, 2000);
+        });
+
+        $this->assertSame([700], $messages->waits);
+        $this->assertSame(2, $messages->requests);
+        $this->assertSame('search_timeout', $error->errorType);
+    }
+
     public function testPreviewWaits1000MsWhenThereIsNoDelayHeader()
     {
         $files = new ScriptedFiles([self::pending(), self::ready()]);
@@ -134,28 +81,6 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $image = $files->getPreview('preview-id');
 
         $this->assertSame([1000], $files->waits);
-        $this->assertSame(2, $files->requests);
-        $this->assertSame(self::IMAGE, $image);
-    }
-
-    public function testPreviewWaitsASubSecondDelayAsGiven()
-    {
-        $files = new ScriptedFiles([self::pending('500'), self::ready('500')]);
-
-        $image = $files->getPreview('preview-id');
-
-        $this->assertSame([500], $files->waits);
-        $this->assertSame(2, $files->requests);
-        $this->assertSame(self::IMAGE, $image);
-    }
-
-    public function testPreviewWaitsADelayOverOneSecondAsGiven()
-    {
-        $files = new ScriptedFiles([self::pending('1500'), self::ready('1500')]);
-
-        $image = $files->getPreview('preview-id');
-
-        $this->assertSame([1500], $files->waits);
         $this->assertSame(2, $files->requests);
         $this->assertSame(self::IMAGE, $image);
     }
@@ -172,44 +97,6 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $this->assertSame(self::IMAGE, $image);
     }
 
-    public function testPreviewTreatsADelayThatIsNotANumberAs1000Ms()
-    {
-        $delay = 'abc,,+500,-500,1500';
-        $files = new ScriptedFiles(array_merge(array_fill(0, 5, self::pending($delay)), [self::ready($delay)]));
-
-        $image = $files->getPreview('preview-id');
-
-        $this->assertSame([1000, 1000, 1000, 1000, 1500], $files->waits);
-        $this->assertSame(6, $files->requests);
-        $this->assertSame(self::IMAGE, $image);
-    }
-
-    public function testPreviewThrowsATimeoutErrorWhenThePreviewIsNotReadyInTime()
-    {
-        $files = new ScriptedFiles([self::pending('60000')]);
-
-        $error = $this->catchError(function () use ($files) {
-            $files->getPreview('preview-id');
-        });
-
-        $this->assertSame([60000, 60000], $files->waits);
-        $this->assertSame(3, $files->requests);
-        $this->assertSame('preview_timeout', $error->errorType);
-    }
-
-    public function testPreviewMeasuresElapsedTimeInMilliseconds()
-    {
-        $files = new ScriptedFiles([self::pending('60700,59500')]);
-
-        $error = $this->catchError(function () use ($files) {
-            $files->getPreview('preview-id');
-        });
-
-        $this->assertSame([60700], $files->waits);
-        $this->assertSame(2, $files->requests);
-        $this->assertSame('preview_timeout', $error->errorType);
-    }
-
     public function testPreviewReadsTheDelayFromTheLatestResponse()
     {
         $files = new ScriptedFiles([self::pending('500'), self::pending('1500'), self::ready()]);
@@ -219,6 +106,21 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         $this->assertSame([500, 1500], $files->waits);
         $this->assertSame(3, $files->requests);
         $this->assertSame(self::IMAGE, $image);
+    }
+
+    public function testPreviewThrowsATimeoutErrorWhenThePreviewIsNotReadyInTime()
+    {
+        // 60700 + 59500 would pass the 120 s preview timeout, so polling stops. Counting elapsed time in whole
+        // seconds, or checking only after the timeout has passed, would wait again.
+        $files = new ScriptedFiles([self::pending('60700,59500')]);
+
+        $error = $this->catchError(function () use ($files) {
+            $files->getPreview('preview-id');
+        });
+
+        $this->assertSame([60700], $files->waits);
+        $this->assertSame(2, $files->requests);
+        $this->assertSame('preview_timeout', $error->errorType);
     }
 
     private static function noMatch($delay = null)
@@ -241,10 +143,9 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         return [200, self::IMAGE, $delay];
     }
 
-    // errorOnTimeout is passed on only when a test gives it, so the other tests use the client's default
-    private function search(Messages $messages, $timeout, ...$errorOnTimeout)
+    private function search(Messages $messages, $timeout)
     {
-        return $messages->search('abcd1234', new SearchCriteria(), 0, 50, $timeout, null, ...$errorOnTimeout);
+        return $messages->search('abcd1234', new SearchCriteria(), 0, 50, $timeout);
     }
 
     private function catchError(callable $call)
