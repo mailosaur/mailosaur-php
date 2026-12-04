@@ -58,10 +58,10 @@ class Files extends AOperation
     {
         $timeout = 120000;
         $pollCount = 0;
-        $headers = [];
         $startTime = round(microtime(true) * 1000);
 
         while (true) {
+            $headers = [];
             $path = 'api/files/screenshots/' . urlencode($id);
             
             // Make custom curl call to handle 202 responses (similar to search method)
@@ -101,6 +101,8 @@ class Files extends AOperation
                 $delayPattern[count($delayPattern) - 1] :
                 $delayPattern[$pollCount];
 
+            $delay = max($delay, 1000);
+
             $pollCount++;
 
             // Stop if timeout will be exceeded
@@ -108,7 +110,7 @@ class Files extends AOperation
                 throw new MailosaurException("An email preview was not generated in time. The email client may not be available, or the preview ID [" . $id . "] may be incorrect.", "preview_timeout");
             }
 
-            sleep($delay / 1000);
+            usleep($delay * 1000);
         }
     }
 }
