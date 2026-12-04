@@ -241,9 +241,10 @@ class PollingTests extends \PHPUnit\Framework\TestCase
         return [200, self::IMAGE, $delay];
     }
 
-    private function search(Messages $messages, $timeout, $errorOnTimeout = true)
+    // errorOnTimeout is passed on only when a test gives it, so the other tests use the client's default
+    private function search(Messages $messages, $timeout, ...$errorOnTimeout)
     {
-        return $messages->search('abcd1234', new SearchCriteria(), 0, 50, $timeout, null, $errorOnTimeout);
+        return $messages->search('abcd1234', new SearchCriteria(), 0, 50, $timeout, null, ...$errorOnTimeout);
     }
 
     private function catchError(callable $call)
