@@ -94,4 +94,45 @@ abstract class AOperation
                 throw new MailosaurException('An API error occurred, see httpResponse for further information.', 'api_error', $httpCode, $response);
         }
     }
+
+    /**
+     * Milliseconds to wait before the next poll, from an x-ms-delay header such as "1000,2000,3000"
+     *
+     * @param string|null $header    x-ms-delay header value, or null when the response had none
+     * @param int         $pollCount number of polls already made
+     *
+     * @return int
+     */
+    protected function pollDelay($header, $pollCount)
+    {
+        $delays = array_map('trim', explode(',', (string) $header));
+        $delay = $delays[min($pollCount, count($delays) - 1)];
+
+        // Digits too large for an int add up to a float
+        if (preg_match('/^[0-9]+$/D', $delay) && is_int($delay + 0)) {
+            return (int) $delay;
+        }
+
+        return 1000;
+    }
+
+    /**
+     * Forwards to usleep, so tests can replace it
+     *
+     * @param int $microseconds
+     */
+    protected function usleep($microseconds)
+    {
+        usleep($microseconds);
+    }
+
+    /**
+     * Forwards to microtime, so tests can replace it
+     *
+     * @return float Current Unix time in seconds
+     */
+    protected function microtime()
+    {
+        return microtime(true);
+    }
 }
