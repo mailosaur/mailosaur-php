@@ -36,7 +36,7 @@ class ErrorsTests extends \PHPUnit\Framework\TestCase
     {
         try {
             $client = new MailosaurClient(self::$apiKey, self::$baseUrl);
-            $client->servers->get('not_found');
+            $client->servers->get('notfound');
         } catch(MailosaurException $e) {
             $this->assertEquals('Not found, check input parameters.', $e->getMessage());
         }
